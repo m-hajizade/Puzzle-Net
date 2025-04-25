@@ -1,0 +1,111 @@
+#--------------
+#requirements
+#--------------
+import pandas as pd
+import numpy as np
+import matplotlib.pyplot as plt
+import cv2
+import os
+from tqdm import tqdm
+
+
+
+
+
+#---------------
+# data set maker
+#---------------
+
+def data_set_maker(FileName,data_path,mask_path):
+    video_dir = '/kaggle/input/echonet-dynamic/EchoNet-Dynamic/Videos'
+    file_list_csv = '/kaggle/input/echonet-dynamic/EchoNet-Dynamic/FileList.csv'
+    tracings_csv = '/kaggle/input/echonet-dynamic/EchoNet-Dynamic/VolumeTracings.csv'
+    file_list = pd.read_csv(file_list_csv)
+    tracings = pd.read_csv(tracings_csv)
+    video_name = FileName
+    video_path = os.path.join(video_dir,video_name)
+    target = tracings[tracings["FileName"] == video_name]["Frame"]
+    no_type_name = video_name.replace(".avi","")
+    sys = np.min(target)
+    dia = np.max(target)
+    coor = ["X1","Y1","X2","Y2"]
+    phase = [sys,dia]
+    points_coor = [np.zeros((1,1)), np.zeros((1,1))]
+
+    for phase_iter in range(len(points_coor)):
+
+        X1 = tracings.loc[(tracings["FileName"] == video_name) & (tracings["Frame"] == phase[phase_iter]),"X1"].values
+        Y1 = tracings.loc[(tracings["FileName"] == video_name) & (tracings["Frame"] == phase[phase_iter]),"Y1"].values
+        X2 = tracings.loc[(tracings["FileName"] == video_name) & (tracings["Frame"] == phase[phase_iter]),"X2"].values
+        Y2 = tracings.loc[(tracings["FileName"] == video_name) & (tracings["Frame"] == phase[phase_iter]),"Y2"].values
+        points_coor[phase_iter] = np.array([[X1],[Y1],[X2],[Y2]])
+
+    sys_name = no_type_name + "-S" + ".png"
+    dia_name = no_type_name + "-D" + ".png"
+    phase_name = [sys_name, dia_name]
+    sys_data_path = os.path.join(data_path,sys_name)
+    dia_data_path = os.path.join(data_path,dia_name)
+    sys_mask_path = os.path.join(mask_path,sys_name)
+    dia_mask_path = os.path.join(mask_path,dia_name)
+    phase_data_path = [sys_data_path, dia_data_path]
+    phase_mask_path = [sys_mask_path, dia_mask_path]
+    
+
+    for phase_iter in range(len(phase)):
+
+        cap = cv2.VideoCapture(video_path)
+        cap.set(cv2.CAP_PROP_POS_FRAMES,phase[phase_iter])
+        success , frame = cap.read()
+        cap.release()
+        Height, Width = frame.shape[:2]
+        if success :
+            
+            mask = np.zeros((Height, Width),dtype=np.uint8)
+            
+            for i in range(len(points_coor[phase_iter][0][0])):            
+                x1 = int(points_coor[phase_iter][0][0][i])
+                y1 = int(points_coor[phase_iter][1][0][i])
+                x2 = int(points_coor[phase_iter][2][0][i])
+                y2 = int(points_coor[phase_iter][3][0][i])
+                cv2.line(mask, (x1, y1), (x2, y2), color=255, thickness=4)
+
+            cv2.imwrite(phase_data_path[phase_iter], frame)
+            cv2.imwrite(phase_mask_path[phase_iter], mask)
+
+            # print(f"{phase_name[phase_iter]} Training data saved successfully")
+            # print(f"{phase_name[phase_iter]} Mask data saved successfully")
+            
+        else :
+            print(f"{phase_name[phase_iter]} have not save successfully")
+
+
+
+
+
+#--------------------
+# Creating BeatNet-DS
+#--------------------
+
+video_dir = '/kaggle/input/echonet-dynamic/EchoNet-Dynamic/Videos'
+file_list_csv = '/kaggle/input/echonet-dynamic/EchoNet-Dynamic/FileList.csv'
+tracings_csv = '/kaggle/input/echonet-dynamic/EchoNet-Dynamic/VolumeTracings.csv'
+file_list = pd.read_csv(file_list_csv)
+tracings = pd.read_csv(tracings_csv)
+File_Name = file_list["FileName"]
+num_data = len(File_Name)
+Train_data_path = "BeatNet-DS/Train/images"
+Train_mask_path = "BeatNet-DS/Train/masks"
+Test_data_path =  "BeatNet-DS/Test/images"
+Test_mask_path =  "BeatNet-DS/Test/masks"
+dir_list = [Train_data_path, Train_mask_path, Test_data_path, Test_mask_path]
+
+for dir in dir_list:
+    os.makedirs(dir, exist_ok = True)
+
+for data in tqdm(range(num_data)):
+    Train_Split = file_list.loc[(file_list["FileName"] == File_Name[data]),"Split"].values == "TRAIN"
+
+    if Train_Split :
+        data_set_maker(File_Name[data]+".avi",dir_list[0],dir_list[1])
+    else:
+        data_set_maker(File_Name[data]+".avi",dir_list[2],dir_list[3])
