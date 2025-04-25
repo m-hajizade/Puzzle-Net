@@ -1,2 +1,2 @@
 # Puzzle-Net
-this is the Puzzle Net source code
+this is the Puzzle Net, BeatNet-V2 and BeatNet-DS source code
