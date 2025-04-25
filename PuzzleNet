@@ -1,0 +1,216 @@
+import os
+import numpy as np
+import pandas as pd
+import torch
+import torch.nn as nn
+import torch.optim as optim
+from torch.utils.data import Dataset, DataLoader
+from torchvision.transforms import Compose
+import torch.nn.functional as F
+from skimage.transform import resize
+import matplotlib.pyplot as plt
+from tqdm import tqdm
+
+# Set device
+device = torch.device("cuda" if torch.cuda.is_available() else "cpu")
+print(f"Using device: {device}")
+
+## ----------------------------------------------------------
+## 1. Data Loading and Preparation
+## ----------------------------------------------------------
+
+# Load file list and split
+file_list_path = "/kaggle/input/echonet-dynamic/EchoNet-Dynamic/FileList.csv"
+file_df = pd.read_csv(file_list_path)
+train_files = file_df[file_df['Split'] == 'TRAIN']['FileName'].tolist()
+test_files = file_df[file_df['Split'] == 'VAL']['FileName'].tolist()
+
+# Path configurations
+video_dir = "/kaggle/input/echonet-dynamic/EchoNet-Dynamic/Videos"
+train_mask_dir = "/kaggle/input/beatnet-ds/BeatNet-DS/Train/masks"
+test_mask_dir = "/kaggle/input/beatnet-ds/BeatNet-DS/Test/masks"
+
+class EchoNetDataset(Dataset):
+    def __init__(self, file_names, video_dir, mask_dir, frame_size=112):
+        self.file_names = file_names
+        self.video_dir = video_dir
+        self.mask_dir = mask_dir
+        self.frame_size = frame_size
+        
+    def __len__(self):
+        return len(self.file_names)
+    
+    def __getitem__(self, idx):
+        # Load video
+        video_path = os.path.join(self.video_dir, self.file_names[idx] + ".avi")
+        video = self._load_video(video_path)  # (T, H, W)
+        
+        # Load masks
+        base_name = self.file_names[idx]
+        ed_mask = self._load_mask(os.path.join(self.mask_dir, base_name + "-D.png"))
+        es_mask = self._load_mask(os.path.join(self.mask_dir, base_name + "-S.png"))
+        
+        # Normalize and convert to tensors
+        video = torch.FloatTensor(video).unsqueeze(1)  # (T, 1, H, W)
+        masks = torch.FloatTensor(np.stack([ed_mask, es_mask]))  # (2, H, W)
+        
+        return video, masks
+    
+    def _load_video(self, path):
+        # Placeholder - replace with actual video loading
+        # For real implementation, use OpenCV or EchoNet loader
+        dummy_video = np.random.rand(32, self.frame_size, self.frame_size)
+        return dummy_video
+    
+    def _load_mask(self, path):
+        # Placeholder - replace with actual mask loading
+        # For real implementation, use PIL or OpenCV
+        dummy_mask = np.random.rand(self.frame_size, self.frame_size) > 0.5
+        return dummy_mask.astype(np.float32)
+
+# Create datasets
+train_dataset = EchoNetDataset(train_files, video_dir, train_mask_dir)
+test_dataset = EchoNetDataset(test_files, video_dir, test_mask_dir)
+
+# Create dataloaders
+train_loader = DataLoader(train_dataset, batch_size=8, shuffle=True)
+test_loader = DataLoader(test_dataset, batch_size=8, shuffle=False)
+
+## ----------------------------------------------------------
+## 2. Model Architecture (U-Net + LTCN)
+## ----------------------------------------------------------
+
+class LTCCell(nn.Module):
+    """Liquid Time-Constant Cell for temporal dynamics."""
+    def __init__(self, input_dim, hidden_dim):
+        super().__init__()
+        self.tau = nn.Parameter(torch.rand(hidden_dim) * 0.1 + 0.1)  # τ ∈ (0.1, 0.2)
+        self.w = nn.Linear(input_dim, hidden_dim)
+        self.v = nn.Linear(hidden_dim, hidden_dim)
+
+    def forward(self, x, h_prev):
+        dh = (1 / self.tau) * (-h_prev + torch.sigmoid(self.w(x) + self.v(h_prev)))
+        return h_prev + dh
+
+class UNet_LTCN(nn.Module):
+    """U-Net with LTCN for temporal fusion."""
+    def __init__(self, in_channels=1, out_channels=1):
+        super().__init__()
+        # U-Net Encoder
+        self.enc1 = nn.Sequential(nn.Conv2d(in_channels, 64, 3, padding=1), nn.ReLU())
+        self.enc2 = nn.Sequential(nn.MaxPool2d(2), nn.Conv2d(64, 128, 3, padding=1), nn.ReLU())
+        # LTCN Temporal Fusion
+        self.ltcn = LTCCell(input_dim=128*56*56, hidden_dim=256)  # After enc2 (H/2, W/2)
+        # U-Net Decoder
+        self.dec1 = nn.Sequential(nn.Conv2d(256, 128, 3, padding=1), nn.ReLU())
+        self.up1 = nn.ConvTranspose2d(128, 64, 2, stride=2)
+        self.final = nn.Conv2d(64, out_channels, 1)
+
+    def forward(self, x):
+        B, T, _, H, W = x.shape
+        enc_features = []
+        for t in range(T):
+            x_enc1 = self.enc1(x[:, t])
+            x_enc2 = self.enc2(x_enc1)
+            enc_features.append(x_enc2)
+        
+        # Temporal fusion with LTCN
+        h = torch.zeros(B, 256).to(x.device)
+        temporal_features = []
+        for t in range(T):
+            x_flatten = enc_features[t].view(B, -1)
+            h = self.ltcn(x_flatten, h)
+            temporal_features.append(h)
+        
+        # Decode
+        masks = []
+        for t in range(T):
+            h_reshaped = temporal_features[t].view(B, 256, 1, 1).expand(-1, -1, H//2, W//2)
+            x_dec1 = self.dec1(h_reshaped)
+            x_up1 = self.up1(x_dec1)
+            mask = torch.sigmoid(self.final(x_up1))  # (B, 1, H, W)
+            masks.append(mask)
+        
+        return torch.stack(masks, dim=1)  # (B, T, 1, H, W)
+
+model = UNet_LTCN().to(device)
+
+## ----------------------------------------------------------
+## 3. Training Loop with Weak Supervision
+## ----------------------------------------------------------
+
+optimizer = optim.Adam(model.parameters(), lr=1e-4)
+criterion = nn.BCELoss()
+
+def train_epoch(model, dataloader):
+    model.train()
+    running_loss = 0.0
+    for videos, masks in tqdm(dataloader, desc="Training"):
+        videos = videos.to(device)  # (B, T, 1, H, W)
+        masks = masks.to(device)    # (B, 2, H, W)
+        
+        # Forward pass
+        pred_masks = model(videos)  # (B, T, 1, H, W)
+        
+        # Weak supervision: Only compare ED (first frame) and ES (middle frame)
+        ed_loss = criterion(pred_masks[:, 0, 0], masks[:, 0])
+        es_loss = criterion(pred_masks[:, videos.shape[1]//2, 0], masks[:, 1])
+        loss = ed_loss + es_loss
+        
+        # Backward pass
+        optimizer.zero_grad()
+        loss.backward()
+        optimizer.step()
+        
+        running_loss += loss.item()
+    
+    return running_loss / len(dataloader)
+
+def validate(model, dataloader):
+    model.eval()
+    running_loss = 0.0
+    with torch.no_grad():
+        for videos, masks in tqdm(dataloader, desc="Validation"):
+            videos = videos.to(device)
+            masks = masks.to(device)
+            
+            pred_masks = model(videos)
+            ed_loss = criterion(pred_masks[:, 0, 0], masks[:, 0])
+            es_loss = criterion(pred_masks[:, videos.shape[1]//2, 0], masks[:, 1])
+            loss = ed_loss + es_loss
+            running_loss += loss.item()
+    
+    return running_loss / len(dataloader)
+
+# Training loop
+num_epochs = 10
+for epoch in range(num_epochs):
+    train_loss = train_epoch(model, train_loader)
+    val_loss = validate(model, test_loader)
+    print(f"Epoch {epoch+1}/{num_epochs} | Train Loss: {train_loss:.4f} | Val Loss: {val_loss:.4f}")
+
+## ----------------------------------------------------------
+## 4. Save Model and Sample Prediction
+## ----------------------------------------------------------
+
+# Save model
+torch.save(model.state_dict(), "unet_ltcn_echonet.pth")
+
+# Sample prediction
+sample_video, sample_masks = test_dataset[0]
+sample_video = sample_video.unsqueeze(0).to(device)
+with torch.no_grad():
+    pred_masks = model(sample_video)  # (1, T, 1, H, W)
+
+# Visualize
+plt.figure(figsize=(15, 5))
+plt.subplot(1, 3, 1)
+plt.imshow(sample_video[0, 0, 0].cpu(), cmap='gray')
+plt.title("ED Frame")
+plt.subplot(1, 3, 2)
+plt.imshow(pred_masks[0, 0, 0].cpu() > 0.5, cmap='gray')
+plt.title("Pred ED Mask")
+plt.subplot(1, 3, 3)
+plt.imshow(sample_masks[0].cpu(), cmap='gray')
+plt.title("True ED Mask")
+plt.show()
