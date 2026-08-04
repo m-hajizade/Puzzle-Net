@@ -1,6 +1,5 @@
-# ==========================================================
-# 3. Define UNetDecoder
-# ==========================================================
+from dependencies import *
+
 class UNetDecoder(nn.Module):
     def __init__(self):
         super().__init__()
