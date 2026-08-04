@@ -1,0 +1,51 @@
+def train_one_epoch(model, dataloader, optimizer, criterion, scaler, use_amp):
+    model.train()
+    running_loss = 0.0
+    dice_scores = []
+    iou_scores = []  
+    max_grad_norm = 1.0
+
+    for videos, masks, frame1_idx, frame2_idx in tqdm(dataloader, desc="Training", leave=False):
+        videos = videos.to(device)  # [B,T,1,H,W]
+        masks = masks.to(device)    # [B,2,H,W]
+
+        optimizer.zero_grad()
+
+        with torch.amp.autocast(device_type='cuda', enabled=use_amp):
+            preds = model(videos)  # [B,T,1,H,W]
+
+            batch_preds = []
+            for b in range(videos.size(0)):
+                # از ایندکس‌های نسبی مستقیماً استفاده می‌کنیم
+                idx1 = int(frame1_idx[b].item())
+                idx2 = int(frame2_idx[b].item())
+                
+                m1 = preds[b, idx1].squeeze(0)  # [1,H,W] -> [H,W]
+                m2 = preds[b, idx2].squeeze(0)
+                batch_preds.append(torch.stack([m1, m2], dim=0))  # [2,H,W]
+
+            selected_preds = torch.stack(batch_preds, dim=0)  # [B,2,H,W]
+            loss = criterion(selected_preds, masks)
+
+        if use_amp:
+            scaler.scale(loss).backward()
+            scaler.unscale_(optimizer)
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)
+            scaler.step(optimizer)
+            scaler.update()
+        else:
+            loss.backward()
+            torch.nn.utils.clip_grad_norm_(model.parameters(), max_grad_norm)
+            optimizer.step()
+
+        running_loss += loss.item()
+        
+        probs = torch.sigmoid(selected_preds)
+        
+        dice = dice_coeff(probs, masks)
+        dice_scores.append(dice.item())
+        
+        iou = iou_coeff(probs, masks)
+        iou_scores.append(iou.item())
+
+    return running_loss / len(dataloader), np.mean(dice_scores), np.mean(iou_scores)
