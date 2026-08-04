@@ -1,6 +1,4 @@
-# ==========================================================
-# 2. Define Data set
-# ==========================================================
+from dependencies import *
 
 class EchoNetPuzzleDataset(Dataset):
     def __init__(self, file_list, video_dir, mask_dir, volume_csv, frame_size=(112, 112), augment=False):
