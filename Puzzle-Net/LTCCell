@@ -1,0 +1,30 @@
+# ==========================================================
+# 3. Define LTCN Cell
+# ==========================================================
+class LTCCell(nn.Module):
+    def __init__(self, input_dim, hidden_dim):
+        super().__init__()
+        # More stable initialization for tau
+        self.tau = nn.Parameter(torch.ones(hidden_dim) * 1.5)  # Fixed initial value
+        self.w = nn.Linear(input_dim, hidden_dim)
+        self.v = nn.Linear(hidden_dim, hidden_dim)
+        
+        # Proper weight initialization
+        nn.init.xavier_normal_(self.w.weight)
+        nn.init.xavier_normal_(self.v.weight)
+        nn.init.zeros_(self.w.bias)
+        nn.init.zeros_(self.v.bias)
+
+    def forward(self, x, h_prev):
+        # Add stability term to prevent NaN
+        tau = torch.clamp(self.tau, min=0.5, max=5.0) + 1e-6
+        dh = (1 / tau) * (-h_prev + torch.tanh(self.w(x) + self.v(h_prev)))
+        h_new = h_prev + dh
+        return torch.clamp(h_new, -5, 5)  # Prevent exploding values
+
+    def forward(self, x, h_prev):
+        # Add stability term to prevent NaN
+        tau = torch.clamp(self.tau, min=0.5, max=5.0) + 1e-6
+        dh = (1 / tau) * (-h_prev + torch.tanh(self.w(x) + self.v(h_prev)))
+        h_new = h_prev + dh
+        return torch.clamp(h_new, -5, 5)  # Prevent exploding values
