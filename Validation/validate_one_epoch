@@ -1,0 +1,40 @@
+def validate_one_epoch(model, dataloader, criterion, use_amp):
+    model.eval()
+    running_loss = 0.0
+    dice_scores = []
+    iou_scores = []  # List to store IoU scores
+
+    with torch.no_grad():
+        for videos, masks, frame1_idx, frame2_idx in tqdm(dataloader, desc="Validating", leave=False):
+            videos = videos.to(device)
+            masks = masks.to(device)
+
+            with torch.amp.autocast(device_type='cuda', enabled=use_amp):
+                preds = model(videos)
+
+                batch_preds = []
+                for b in range(videos.size(0)):
+                    # Extract frames corresponding to ground truth (usually ED and ES)
+                    idx1 = min(frame1_idx[b].item(), preds.size(1) - 1)
+                    idx2 = min(frame2_idx[b].item(), preds.size(1) - 1)
+                    m1 = preds[b, idx1].squeeze(0)  # [1,H,W] -> [H,W]
+                    m2 = preds[b, idx2].squeeze(0)
+                    batch_preds.append(torch.stack([m1, m2], dim=0))  # [2,H,W]
+
+                selected_preds = torch.stack(batch_preds, dim=0)  # [B,2,H,W]
+                loss = criterion(selected_preds, masks)
+
+            running_loss += loss.item()
+            
+            # Convert logits to probabilities
+            probs = torch.sigmoid(selected_preds)
+            
+            # Calculate metrics
+            dice = dice_coeff(probs, masks)
+            dice_scores.append(dice.item())
+            
+            iou = iou_coeff(probs, masks)
+            iou_scores.append(iou.item())
+
+    # Return average Loss, Dice, and IoU
+    return running_loss / len(dataloader), np.mean(dice_scores), np.mean(iou_scores)
