@@ -1,0 +1,9 @@
+# ==========================================================
+# Define IOU
+# ==========================================================
+def iou_coeff(preds, targets, threshold=0.5):
+    preds = (preds > threshold).float()
+    smooth = 1e-6
+    intersection = (preds * targets).sum()
+    union = preds.sum() + targets.sum() - intersection
+    return (intersection + smooth) / (union + smooth)
