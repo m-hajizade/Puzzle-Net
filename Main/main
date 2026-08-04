@@ -1,3 +1,4 @@
+from dependencies import *
 
 def main():
     # 1. Configuration
