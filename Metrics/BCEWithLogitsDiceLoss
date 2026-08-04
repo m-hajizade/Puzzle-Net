@@ -1,0 +1,25 @@
+# ==========================================================
+# 4. Define Loss(BCEWithLogitsDiceLoss)
+# =========================================================
+class BCEWithLogitsDiceLoss(nn.Module):
+    def __init__(self, bce_weight=1.0, dice_weight=1.0):
+        super().__init__()
+        self.bce = nn.BCEWithLogitsLoss()
+        self.bce_weight = bce_weight
+        self.dice_weight = dice_weight
+        self.eps = 1e-6
+
+    def forward(self, inputs, targets):
+        # Moderate clamping to prevent exploding logits
+        inputs = torch.clamp(inputs, -10, 10)
+        
+        # BCE loss
+        bce_loss = self.bce(inputs, targets)
+        
+        # Differentiable Dice loss
+        probs = torch.sigmoid(inputs)
+        intersection = (probs * targets).sum()
+        union = probs.sum() + targets.sum()
+        dice_loss = 1 - (2. * intersection + self.eps) / (union + self.eps)
+        
+        return self.bce_weight * bce_loss + self.dice_weight * dice_loss
