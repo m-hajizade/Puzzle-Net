@@ -68,7 +68,7 @@ We recommend using a dedicated Python virtual environment.
 ## 1. Clone the repository
 
 ```bash
-git clone https://github.com/YourUsername/Puzzle-Net.git
+git clone https://github.com/m-hajizade/Puzzle-Net.git
 
 cd Puzzle-Net
 ```
