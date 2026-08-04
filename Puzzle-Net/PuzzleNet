@@ -1,6 +1,5 @@
-#-------------------------------------#
-# Puzzle-Net Class#
-#-------------------------------------#
+from dependencies import *
+
 class PuzzleNet(nn.Module):
     def __init__(self, in_channels=1):
         super().__init__()
