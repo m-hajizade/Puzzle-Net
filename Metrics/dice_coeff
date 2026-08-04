@@ -1,6 +1,4 @@
-# ==========================================================
-# Define Dice
-# ==========================================================
+from dependencies import *
 
 # 1. Dice Coefficient Metric
 def dice_coeff(preds, targets, threshold=0.5):
