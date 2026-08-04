@@ -1,0 +1,26 @@
+# ==========================================================
+# 3. Define UNetDecoder
+# ==========================================================
+class UNetDecoder(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.up1 = nn.ConvTranspose2d(256, 128, 2, stride=2)
+        self.conv3 = nn.Sequential(
+            nn.Conv2d(256, 128, 3, padding=1), nn.ReLU(inplace=True),
+            nn.Conv2d(128, 128, 3, padding=1), nn.ReLU(inplace=True),
+        )
+        self.up2 = nn.ConvTranspose2d(128, 64, 2, stride=2)
+        self.conv4 = nn.Sequential(
+            nn.Conv2d(128, 64, 3, padding=1), nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, 3, padding=1), nn.ReLU(inplace=True),
+        )
+        self.final = nn.Conv2d(64, 1, 1)
+
+    def forward(self, h, skip1, skip2):
+        x = self.up1(h)
+        x = torch.cat([x, skip2], dim=1)
+        x = self.conv3(x)
+        x = self.up2(x)
+        x = torch.cat([x, skip1], dim=1)
+        x = self.conv4(x)
+        return self.final(x) 
