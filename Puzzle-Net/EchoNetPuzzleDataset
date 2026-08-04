@@ -1,0 +1,118 @@
+# ==========================================================
+# 2. Define Data set
+# ==========================================================
+
+class EchoNetPuzzleDataset(Dataset):
+    def __init__(self, file_list, video_dir, mask_dir, volume_csv, frame_size=(112, 112), augment=False):
+        self.file_list = file_list
+        self.video_dir = video_dir
+        self.mask_dir = mask_dir
+        self.frame_size = frame_size 
+        self.augment = augment
+        self.volume_csv = volume_csv
+        
+        self.frame_map = {}
+        df = pd.read_csv(self.volume_csv)
+        for fname in self.file_list:
+            frames = df[df['FileName'] == fname + '.avi']['Frame'].unique().tolist()
+            if len(frames) >= 2:
+                self.frame_map[fname] = frames[:2]
+
+    def __len__(self):
+        return len(self.file_list)
+
+    def load_video(self, video_path):
+        cap = cv2.VideoCapture(video_path)
+        frames = []
+        while cap.isOpened():
+            ret, frame = cap.read()
+            if not ret:
+                break
+            gray = cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY)
+            resized = cv2.resize(gray, self.frame_size)
+            frames.append(resized)
+        cap.release()
+        return np.array(frames)  # (T, H, W)
+
+    def __getitem__(self, idx):
+        try:
+            file_name = self.file_list[idx]
+            video_path = os.path.join(self.video_dir, f"{file_name}.avi")
+
+            # Load and normalize video
+            video = self.load_video(video_path)
+            if video.max() > 1.0:
+                video = video / 255.0  # Only normalize if needed
+            video = torch.FloatTensor(video)  # Keep as float32
+
+            # Frame selection
+            frame_indices = self.frame_map.get(file_name, [0, 1])
+            center_frame = int(np.mean(frame_indices))
+            start_idx = max(center_frame - 14, 0)
+            end_idx = start_idx + 28
+            
+            # Adjust if end_idx exceeds video length
+            if end_idx > video.shape[0]:
+                start_idx = max(video.shape[0] - 28, 0) # Ensure start_idx doesn't go below 0
+                end_idx = video.shape[0]
+                
+            video = video[start_idx:end_idx][:28]  # Ensure max 28 frames
+            
+            # Pad if video is shorter than 28 frames (rare in EchoNet but safe practice)
+            if video.shape[0] < 28:
+                pad_size = 28 - video.shape[0]
+                video = torch.cat([video, torch.zeros(pad_size, video.shape[1], video.shape[2])], dim=0)
+                
+            video = video.unsqueeze(1)  # (T, 1, H, W)
+
+            # ==========================================
+            # Calculate Relative Indices
+            # ==========================================
+            rel_idx0 = frame_indices[0] - start_idx
+            rel_idx1 = frame_indices[1] - start_idx
+            
+            # Clip between 0 and 27 to ensure they are within the 28-frame crop
+            rel_idx0 = max(0, min(27, rel_idx0))
+            rel_idx1 = max(0, min(27, rel_idx1))
+
+            # Load and normalize masks
+            masks = []
+            for i in range(len(frame_indices)):
+                mask_name = f"{file_name}{str(frame_indices[i])}.png"
+                mask_path = os.path.join(self.mask_dir, mask_name)
+                if not os.path.exists(mask_path):
+                    raise FileNotFoundError(f"Mask not found: {mask_path}")
+                mask = cv2.imread(mask_path, cv2.IMREAD_GRAYSCALE)
+                mask = cv2.resize(mask, self.frame_size)
+                if mask.max() > 1.0:
+                    mask = mask / 255.0  
+                masks.append(torch.FloatTensor(mask))
+            
+            masks = torch.stack(masks, dim=0)  # (2, H, W)
+
+            # ==========================================
+            # Apply consistent random augmentations to both video and masks
+            # ==========================================
+            if self.augment:
+                # 1. Random rotation (between -10 and 10 degrees)
+                if random.random() > 0.5:
+                    angle = random.uniform(-10, 10)
+                    video = TF.rotate(video, angle)
+                    # Temporarily add a channel dimension to masks to prevent errors during rotation
+                    masks = TF.rotate(masks.unsqueeze(1), angle).squeeze(1) 
+                
+                # 2. Random translation and scaling
+                if random.random() > 0.5:
+                    translate_x = int(random.uniform(-0.05, 0.05) * self.frame_size[1])
+                    translate_y = int(random.uniform(-0.05, 0.05) * self.frame_size[0])
+                    scale = random.uniform(0.9, 1.1)
+                    
+                    video = TF.affine(video, angle=0, translate=(translate_x, translate_y), scale=scale, shear=0)
+                    masks = TF.affine(masks.unsqueeze(1), angle=0, translate=(translate_x, translate_y), scale=scale, shear=0).squeeze(1)
+
+            # Return relative indices instead of absolute ones
+            return video, masks, torch.tensor(rel_idx0), torch.tensor(rel_idx1)
+
+        except Exception as e:
+            print(f"[SKIP] Error loading sample {self.file_list[idx]}: {e}")
+            return self.__getitem__((idx + 1) % len(self))
