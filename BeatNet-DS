@@ -8,18 +8,14 @@ import cv2
 import os
 from tqdm import tqdm
 
-
-
-
-
 #---------------
 # data set maker
 #---------------
 
 def data_set_maker(FileName,data_path,mask_path):
-    video_dir = '/kaggle/input/echonet-dynamic/EchoNet-Dynamic/Videos'
-    file_list_csv = '/kaggle/input/echonet-dynamic/EchoNet-Dynamic/FileList.csv'
-    tracings_csv = '/kaggle/input/echonet-dynamic/EchoNet-Dynamic/VolumeTracings.csv'
+    video_dir = '/input/echonet-dynamic/EchoNet-Dynamic/Videos' #you can change this path
+    file_list_csv = '/input/echonet-dynamic/EchoNet-Dynamic/FileList.csv' #you can change this path
+    tracings_csv = '/input/echonet-dynamic/EchoNet-Dynamic/VolumeTracings.csv' #you can change this path
     file_list = pd.read_csv(file_list_csv)
     tracings = pd.read_csv(tracings_csv)
     video_name = FileName
@@ -78,17 +74,13 @@ def data_set_maker(FileName,data_path,mask_path):
         else :
             print(f"{phase_name[phase_iter]} have not save successfully")
 
-
-
-
-
 #--------------------
 # Creating BeatNet-DS
 #--------------------
 
-video_dir = '/kaggle/input/echonet-dynamic/EchoNet-Dynamic/Videos'
-file_list_csv = '/kaggle/input/echonet-dynamic/EchoNet-Dynamic/FileList.csv'
-tracings_csv = '/kaggle/input/echonet-dynamic/EchoNet-Dynamic/VolumeTracings.csv'
+video_dir = '/input/echonet-dynamic/EchoNet-Dynamic/Videos'
+file_list_csv = '/input/echonet-dynamic/EchoNet-Dynamic/FileList.csv'
+tracings_csv = '/input/echonet-dynamic/EchoNet-Dynamic/VolumeTracings.csv'
 file_list = pd.read_csv(file_list_csv)
 tracings = pd.read_csv(tracings_csv)
 File_Name = file_list["FileName"]
