@@ -91,14 +91,28 @@ python -m venv venv
 .\venv\Scripts\activate
 ```
 
-## 3. Install dependencies
+## 3. Install Required Packages
+
+Puzzle-Net relies on several Python libraries, which are listed in the `dependencies` file. Install the required packages before running the project.
+
+The main dependencies include:
+
+- PyTorch
+- TorchVision
+- NumPy
+- Pandas
+- OpenCV
+- Pillow
+- Matplotlib
+- tqdm
+
+You can install them manually using pip, for example:
 
 ```bash
-pip install -r requirements.txt
+pip install torch torchvision numpy pandas opencv-python pillow matplotlib tqdm
 ```
 
----
-
+> **Note:** Make sure that the installed PyTorch version is compatible with your CUDA toolkit (if GPU acceleration is used). Please refer to the official PyTorch installation guide for the appropriate installation command.
 # Training
 
 The project entry point is the **Run** script located in the root directory.
@@ -171,23 +185,6 @@ Users are responsible for complying with the respective licenses and usage agree
 
 ---
 
-# Citation
-
-If you find this repository useful in your research, please consider citing our paper.
-
-```bibtex
-@article{YourLastName2026PuzzleNet,
-  title={Puzzle-Net: A Continuous-Time Deep Learning Architecture Based on Liquid Time-Constant Networks for Echocardiographic Left Ventricular Segmentation},
-  author={Your Name and Co-authors},
-  journal={Journal Name},
-  year={2026},
-  volume={XX},
-  number={XX},
-  pages={XX--XX}
-}
-```
-
----
 
 # Acknowledgements
 
@@ -203,16 +200,20 @@ We sincerely thank the authors of these projects for making their work publicly 
 
 # License
 
-This project is released under the **MIT License**.
 
-See the `LICENSE` file for additional information.
+This repository accompanies a manuscript currently under peer review.
 
+The source code is made publicly available to facilitate reproducibility during the review process.
+
+A formal open-source license will be added upon publication of the associated paper.
+
+Until then, all rights are reserved by the authors.
 ---
 
 # Contact
 
 For questions, suggestions, or collaborations, please contact
 
-**Your Name**
+**M.hajizadeh**
 
-your-email@example.com
+M.hajizadeh9497@gmail.com
