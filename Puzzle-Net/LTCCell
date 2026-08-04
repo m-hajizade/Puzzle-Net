@@ -1,6 +1,5 @@
-# ==========================================================
-# 3. Define LTCN Cell
-# ==========================================================
+from dependencies import *
+
 class LTCCell(nn.Module):
     def __init__(self, input_dim, hidden_dim):
         super().__init__()
