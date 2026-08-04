@@ -1,0 +1,10 @@
+# ==========================================================
+# Define Dice
+# ==========================================================
+
+# 1. Dice Coefficient Metric
+def dice_coeff(preds, targets, threshold=0.5):
+    preds = (preds > threshold).float()
+    smooth = 1e-6
+    intersection = (preds * targets).sum()
+    return (2. * intersection + smooth) / (preds.sum() + targets.sum() + smooth)
