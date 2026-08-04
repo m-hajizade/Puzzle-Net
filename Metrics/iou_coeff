@@ -1,6 +1,5 @@
-# ==========================================================
-# Define IOU
-# ==========================================================
+from dependencies import *
+
 def iou_coeff(preds, targets, threshold=0.5):
     preds = (preds > threshold).float()
     smooth = 1e-6
