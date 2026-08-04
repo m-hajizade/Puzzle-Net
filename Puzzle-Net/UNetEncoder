@@ -1,6 +1,5 @@
-# ==========================================================
-# 3. Define UNetEncoder
-# ==========================================================
+from dependencies import *
+
 class UNetEncoder(nn.Module):
     def __init__(self, in_channels):
         super().__init__()
