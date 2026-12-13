@@ -1,4 +1,82 @@
-from dependencies import *
+# ==========================================================
+# 3. Define PuzzleNet Model - U-Net + LTCN
+# ==========================================================
+
+import torch
+import torch.nn as nn
+import torch.nn.functional as F
+
+class LTCCell(nn.Module):
+
+    def __init__(self, input_dim: int, hidden_dim: int):
+        super().__init__()
+        self.input_dim = input_dim
+        self.hidden_dim = hidden_dim
+        self.raw_tau = nn.Parameter(torch.ones(hidden_dim) * 1.5)
+        self.w_fx = nn.Linear(input_dim, hidden_dim, bias=False)
+        self.w_fh = nn.Linear(hidden_dim, hidden_dim, bias=True)
+        self.A = nn.Parameter(torch.ones(hidden_dim))
+        self._init_weights()
+
+    def _init_weights(self):
+        nn.init.xavier_normal_(self.w_fx.weight)
+        nn.init.xavier_normal_(self.w_fh.weight)
+        nn.init.zeros_(self.w_fh.bias)
+        nn.init.normal_(self.A, mean=1.0, std=0.05)
+
+    def forward(self, x: torch.Tensor, h_prev: torch.Tensor, dt: float = 1.0) -> torch.Tensor:
+        tau = 0.5 + 4.5 * torch.sigmoid(self.raw_tau)
+        f = torch.sigmoid(self.w_fx(x) + self.w_fh(h_prev))
+        tau_sys = tau / (1.0 + tau * f)
+        dh = (-h_prev / (tau_sys + 1e-6)) + (self.A * f)
+        h_new = h_prev + dt * dh
+        return torch.clamp(h_new, min=-5.0, max=5.0)
+                          
+class UNetEncoder(nn.Module):
+    def __init__(self, in_channels):
+        super().__init__()
+        self.conv1 = nn.Sequential(
+            nn.Conv2d(in_channels, 64, 3, padding=1), nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, 3, padding=1), nn.ReLU(inplace=True),
+        )
+        self.pool1 = nn.MaxPool2d(2)
+
+        self.conv2 = nn.Sequential(
+            nn.Conv2d(64, 128, 3, padding=1), nn.ReLU(inplace=True),
+            nn.Conv2d(128, 128, 3, padding=1), nn.ReLU(inplace=True),
+        )
+        self.pool2 = nn.MaxPool2d(2)
+
+    def forward(self, x):
+        x1 = self.conv1(x)
+        x2 = self.pool1(x1)
+        x2 = self.conv2(x2)
+        x3 = self.pool2(x2)
+        return x1, x2, x3
+
+class UNetDecoder(nn.Module):
+    def __init__(self):
+        super().__init__()
+        self.up1 = nn.ConvTranspose2d(256, 128, 2, stride=2)
+        self.conv3 = nn.Sequential(
+            nn.Conv2d(256, 128, 3, padding=1), nn.ReLU(inplace=True),
+            nn.Conv2d(128, 128, 3, padding=1), nn.ReLU(inplace=True),
+        )
+        self.up2 = nn.ConvTranspose2d(128, 64, 2, stride=2)
+        self.conv4 = nn.Sequential(
+            nn.Conv2d(128, 64, 3, padding=1), nn.ReLU(inplace=True),
+            nn.Conv2d(64, 64, 3, padding=1), nn.ReLU(inplace=True),
+        )
+        self.final = nn.Conv2d(64, 1, 1)
+
+    def forward(self, h, skip1, skip2):
+        x = self.up1(h)
+        x = torch.cat([x, skip2], dim=1)
+        x = self.conv3(x)
+        x = self.up2(x)
+        x = torch.cat([x, skip1], dim=1)
+        x = self.conv4(x)
+        return self.final(x) 
 
 class PuzzleNet(nn.Module):
     def __init__(self, in_channels=1):
